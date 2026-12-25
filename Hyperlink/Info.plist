@@ -1,60 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged with the keys Xcode generates. Version, name and copyright are set in the build settings. -->
 <plist version="1.0">
 <dict>
-    <key>CFBundleDevelopmentRegion</key>
-    <string>$(DEVELOPMENT_LANGUAGE)</string>
-    <key>CFBundleExecutable</key>
-    <string>$(EXECUTABLE_NAME)</string>
-    <key>CFBundleIdentifier</key>
-    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
-    <key>CFBundleInfoDictionaryVersion</key>
-    <string>6.0</string>
-    <key>CFBundleName</key>
-    <string>$(PRODUCT_NAME)</string>
-    <key>CFBundlePackageType</key>
-    <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
-    <key>CFBundleShortVersionString</key>
-    <string>1.0.5</string>
-    <key>CFBundleVersion</key>
-    <string>105</string>
-    <key>SUFeedURL</key>
-    <string>https://hyperlink.colddev.dev/updates/appcast.xml</string>
-    <key>SUPublicEDKey</key>
-    <string>6DboXKL1tAZc135bS8m+HVPOzd0HV/RXgEj/1v2v7aQ=</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>$(MACOSX_DEPLOYMENT_TARGET)</string>
-    <key>LSUIElement</key>
-    <true/>
-    
-    <!-- Enhanced descriptions for permissions -->
-    <key>NSAppleEventsUsageDescription</key>
-    <string>Hyperlink copies the current URL from your browser when you press the configured keyboard shortcut. This requires permission to communicate with browser applications.</string>
-    
-    <!-- Add app metadata to appear more legitimate -->
-    <key>CFBundleGetInfoString</key>
-    <string>Hyperlink 1.0.5, URL copying utility</string>
-    
-    <key>NSHumanReadableCopyright</key>
-    <string>Copyright © 2025 [padrewin]</string>
-    
-    <!-- App category for App Store (helps with classification) -->
-    <key>LSApplicationCategoryType</key>
-    <string>public.app-category.utilities</string>
-    
-    <!-- Notification settings -->
-    <key>NSUserNotificationAlertStyle</key>
-    <string>alert</string>
-    
-    <!-- Optional: Add app icon reference -->
-    <key>CFBundleIconFile</key>
-    <string>AppIcon</string>
-    
-    <!-- Optional: Specify supported document types if any -->
-    <key>CFBundleDocumentTypes</key>
-    <array></array>
-
-    <key>NSAppSleepDisabled</key>
-<true/>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/padrewin/Hyperlink/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>6DboXKL1tAZc135bS8m+HVPOzd0HV/RXgEj/1v2v7aQ=</string>
 </dict>
 </plist>

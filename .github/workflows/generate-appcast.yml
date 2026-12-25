@@ -1,46 +1,58 @@
-name: Generate Appcast XML
+name: Publish appcast
+
+# Signs the release's .zip and uploads appcast.xml to that same release. The app reads it from
+# https://github.com/padrewin/Hyperlink/releases/latest/download/appcast.xml
+#
+# Needs the SPARKLE_PRIVATE_KEY repository secret (exported with Sparkle's `generate_keys -x`).
 
 on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. 1.0.7
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  SPARKLE_VERSION: 2.11.1
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
-  generate-appcast:
-    runs-on: ubuntu-latest
-
+  appcast:
+    runs-on: macos-latest
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v3
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v4
-        with:
-          python-version: 3.x
-
-      - name: Install dependencies
-        run: pip install requests markdown
-
-      - name: Clone website repo
+      - name: Set up Python packages
         run: |
-          git clone https://x-access-token:${{ secrets.PAGES_TOKEN }}@github.com/padrewin/hyperlinkapp.github.io.git website
-          cd website
-          git config user.name "GitHub Actions"
-          git config user.email "actions@github.com"
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install markdown cryptography
 
-      - name: Generate appcast.xml
+      - name: Download Sparkle's tools
+        run: |
+          mkdir "$RUNNER_TEMP/sparkle"
+          curl -fsSL "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz" \
+            | tar -xJ -C "$RUNNER_TEMP/sparkle"
+
+      - name: Download the release
+        run: |
+          gh release download "$TAG" --pattern '*.zip' --dir "$RUNNER_TEMP/release"
+          gh release view "$TAG" --json tagName,publishedAt,body,assets,url > "$RUNNER_TEMP/release.json"
+
+      - name: Generate the appcast
         env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
         run: |
-          mkdir -p website/updates website/updates/releasenotes
-          echo "📦 GITHUB_REPOSITORY=$GITHUB_REPOSITORY"
-          echo "🏷️  RELEASE_TAG=$RELEASE_TAG"
-          python scripts/generate_appcast.py
+          "$RUNNER_TEMP/venv/bin/python" scripts/generate_appcast.py \
+            --release "$RUNNER_TEMP/release.json" \
+            --zip-dir "$RUNNER_TEMP/release" \
+            --sign-update "$RUNNER_TEMP/sparkle/bin/sign_update" \
+            --output appcast.xml
 
-      - name: Commit & Push
-        run: |
-          cd website
-          git add updates/appcast.xml updates/releasenotes/*.html
-          git commit -m "Manual appcast.xml update"
-          git push
+      - name: Upload it to the release
+        run: gh release upload "$TAG" appcast.xml --clobber

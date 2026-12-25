@@ -4,22 +4,20 @@ import Carbon
 import ServiceManagement
 import UserNotifications
 import ApplicationServices
-import AVFoundation
-import Sparkle
 
 class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     
     var statusBarItem: NSStatusItem!
+    private var updateMenuItem: NSMenuItem!
+    private let kUpdateNotificationID = "UPDATE_AVAILABLE"
     var settingsWindow: NSWindow?
     var viewModel: SettingsViewModel!
-    var soundPlayer: AVAudioPlayer?
     var isSimulatingKeyPress = false
-    var sparkleUpdater: SparkleUpdater?
-    
+    private let keystrokeCopier = KeystrokeURLCopier()
     
     // Local shortcut manager
     var localShortcutMonitor: Any? = nil
-    var globalShortcutMonitor: Any? = nil
+    private lazy var hotKey = GlobalHotKey { [weak self] in self?.getCurrentURL() }
     var shortcutKeyCode: UInt16 = 0
     var shortcutModifiers: UInt32 = 0
     
@@ -44,40 +42,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     let kShortcutKeyCodeKey = "ShortcutKeyCode"
     let kShortcutModifiersKey = "ShortcutModifiers"
     
-    private func playCopySound() {
-        guard let soundURL = Bundle.main.url(forResource: "copy-sound", withExtension: "caf") else {
-            print("Sound file not found")
-            return
-        }
-        
-        self.soundPlayer = try? AVAudioPlayer(contentsOf: soundURL)
-        self.soundPlayer?.play()
-    }
-    
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Ascunde aplicația din Dock
         NSApp.setActivationPolicy(.accessory)
-        startSelfMonitor()
         UNUserNotificationCenter.current().delegate = self
         
         print("URLGrabber started")
         
         setupDefaultsIfNeeded()
         viewModel = SettingsViewModel(appDelegate: self)
-        checkImageAssets()
         setupMenuBar()
+        viewModel.sparkleUpdater.onPendingUpdate = { [weak self] in self?.showPendingUpdate(version: $0) }
         checkAccessibilityPermissions()
         registerShortcut()
-        sparkleUpdater = SparkleUpdater()
-        let defaults = UserDefaults.standard
-        let launchedOnce = defaults.bool(forKey: "HasLaunchedOnce")
-        let checkUpdatesAutomatically = true
-        if checkUpdatesAutomatically && launchedOnce {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                self.sparkleUpdater?.checkForUpdatesInBackground()
-            }
-        }
-        defaults.set(true, forKey: "HasLaunchedOnce")
         
         let category = UNNotificationCategory(
             identifier: "HYPERLINK_HINT",
@@ -101,12 +78,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             self.updateLoginItemSettings()
         }
         
+        NSWorkspace.shared.notificationCenter.addObserver(self,
+                                                          selector: #selector(updateHotKey),
+                                                          name: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil)
+        
         // Ascultă notificările pentru schimbarea iconiței menubar
         NotificationCenter.default.addObserver(self,
                                                selector: #selector(updateMenuBarIcon),
                                                name: NSNotification.Name("MenubarIconChanged"),
                                                object: nil)
-        print("✅ Sparkle updater ready")
     }
     
     func setupDefaultsIfNeeded() {
@@ -136,6 +117,37 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         completionHandler([.banner, .sound])
     }
     
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.notification.request.identifier == kUpdateNotificationID,
+           response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            DispatchQueue.main.async { self.checkForUpdates() }
+        }
+        completionHandler()
+    }
+    
+    @objc func checkForUpdates() {
+        viewModel.checkForUpdates()
+    }
+    
+    /// Sparkle's window can open unnoticed behind others, since Hyperlink is never the frontmost app.
+    private func showPendingUpdate(version: String?) {
+        let center = UNUserNotificationCenter.current()
+        guard let version else {
+            updateMenuItem.title = "Check for Updates…"
+            center.removeDeliveredNotifications(withIdentifiers: [kUpdateNotificationID])
+            return
+        }
+        print("Update available: \(version)")
+        updateMenuItem.title = "Update to \(version)…"
+        
+        let content = UNMutableNotificationContent()
+        content.title = "Hyperlink \(version) is available"
+        content.body = "Click to see what's new and install it."
+        center.add(UNNotificationRequest(identifier: kUpdateNotificationID, content: content, trigger: nil))
+    }
+    
     func setupMenuBar() {
         statusBarItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         
@@ -151,6 +163,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
         
         let menu = NSMenu()
+        updateMenuItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        menu.addItem(updateMenuItem)
         menu.addItem(NSMenuItem(title: "Preferences", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -209,44 +223,47 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             localShortcutMonitor = nil
         }
         
-        if let monitor = globalShortcutMonitor {
-            NSEvent.removeMonitor(monitor)
-            globalShortcutMonitor = nil
-        }
-        
         let defaults = UserDefaults.standard
         shortcutKeyCode = UInt16(defaults.integer(forKey: kShortcutKeyCodeKey))
         shortcutModifiers = UInt32(defaults.integer(forKey: kShortcutModifiersKey))
         
         print("📌 Registered shortcut: \(prettyPrintShortcut(modifiers: shortcutModifiers, keyCode: shortcutKeyCode))")
         
-        globalShortcutMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self = self else { return }
-            if self.isSimulatingKeyPress { return }
-
-            let eventModifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
-            print("🌐 GLOBAL event: keyCode=\(event.keyCode), modifiers=\(eventModifiers)")
-            
-            if event.keyCode == self.shortcutKeyCode && eventModifiers == self.shortcutModifiers {
-                print("✅ Global shortcut matched")
-                self.getCurrentURL()
-            }
-        }
+        updateHotKey()
         
+        // Only used while Hyperlink itself is in front, to show the hint.
         localShortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self = self else { return event }
             if self.isSimulatingKeyPress { return event }
 
-            let eventModifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
-            print("🖥️ LOCAL event: keyCode=\(event.keyCode), modifiers=\(eventModifiers)")
-            
-            if event.keyCode == self.shortcutKeyCode && eventModifiers == self.shortcutModifiers {
+            if self.matchesShortcut(event) {
                 print("✅ Local shortcut matched")
                 self.getCurrentURL()
                 return nil
             }
             return event
         }
+    }
+    
+    /// The shortcut is only taken over while an enabled browser is in front,
+    /// so it keeps its usual meaning in every other app.
+    @objc func updateHotKey() {
+        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let enabledBrowsers = UserDefaults.standard.stringArray(forKey: kEnabledBrowsersKey) ?? []
+        let browserName = browsers.first(where: { $0.value == bundleID })?.key
+        
+        if let browserName, enabledBrowsers.contains(browserName), !isSimulatingKeyPress {
+            hotKey.register(keyCode: shortcutKeyCode, modifiers: NSEvent.ModifierFlags(rawValue: UInt(shortcutModifiers)))
+        } else {
+            hotKey.unregister()
+        }
+    }
+    
+    /// Caps Lock is ignored, otherwise the shortcut stops working while it's on.
+    private func matchesShortcut(_ event: NSEvent) -> Bool {
+        let saved = NSEvent.ModifierFlags(rawValue: UInt(shortcutModifiers))
+        let pressed = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        return event.keyCode == shortcutKeyCode && pressed.subtracting(.capsLock) == saved.subtracting(.capsLock)
     }
     
     func prettyPrintShortcut(modifiers: UInt32, keyCode: UInt16) -> String {
@@ -272,7 +289,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
     
     @objc func getCurrentURL() {
-        print("getCurrentURL called")
+        guard !isSimulatingKeyPress else { return }
         guard let frontmostApp = NSWorkspace.shared.frontmostApplication else {
             print("Error: Could not get frontmost application")
             return
@@ -282,230 +299,101 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
 
         // 🧱 Fallback dacă Hyperlink e frontmost
         if bundleID == Bundle.main.bundleIdentifier {
-            print("⚠️ Hyperlink is frontmost. Showing hint notification.")
-            
-            if bundleID == Bundle.main.bundleIdentifier {
-                print("⚠️ Hyperlink is frontmost. Showing hint notification.")
-                
-                showHintNotification(
-                    title: "Hyperlink",
-                    subtitle: nil,
-                    body: "Switch to your browser to copy a link 🎯",
-                    soundName: "error"
-                )
-                
-                return
-            }
-            
-        }
-        
-        // În interiorul clasei (ex: ViewModel, AppDelegate, etc.)
-        func showHintNotification(title: String, subtitle: String?, body: String, soundName: String?) {
-            let content = UNMutableNotificationContent()
-            content.title = title
-            if let subtitle = subtitle {
-                content.subtitle = subtitle
-            }
-            content.body = body
-
-            if let soundName = soundName {
-                content.sound = UNNotificationSound(named: UNNotificationSoundName("\(soundName).caf"))
-            } else {
-                content.sound = .default
-            }
-
-            content.categoryIdentifier = "HYPERLINK_HINT"
-
-            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
-            UNUserNotificationCenter.current().add(request) { error in
-                if let error = error {
-                    print("❌ Failed to show notification: \(error)")
-                } else {
-                    print("✅ Hint notification shown")
-                }
-            }
-        }
-
-        guard let enabledBrowsers = UserDefaults.standard.stringArray(forKey: kEnabledBrowsersKey) else {
-            print("Error: No enabled browsers found in UserDefaults")
+            showHintNotification(body: "Switch to your browser to copy a link 🎯")
             return
         }
-        print("Enabled browsers: \(enabledBrowsers)")
-        guard browsers.values.contains(bundleID),
-              let browserName = browsers.first(where: { $0.value == bundleID })?.key else {
+
+        guard let browserName = browsers.first(where: { $0.value == bundleID })?.key else {
             print("Error: Not a supported browser: \(bundleID)")
             return
         }
+        let enabledBrowsers = UserDefaults.standard.stringArray(forKey: kEnabledBrowsersKey) ?? []
         guard enabledBrowsers.contains(browserName) else {
             print("Error: Browser \(browserName) is not enabled")
             return
         }
-        print("Detected browser: \(browserName)")
 
-        if browserName.lowercased() == "dia" {
-            print("Using Dia shortcut simulation (Cmd+Shift+C)")
-            simulateZenCopyURLShortcut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                if let fallbackURL = NSPasteboard.general.string(forType: .string) {
-                    ClipboardManager.shared.copyURLToClipboard(
-                        fallbackURL,
-                        playSound: self.viewModel.urlCopyBehavior.contains(.playSound),
-                        showNotification: self.viewModel.urlCopyBehavior.contains(.showNotification)
-                    )
-                    print("Dia copied URL: \(fallbackURL)")
-                } else {
-                    print("Dia fallback did not retrieve any URL")
-                }
-            }
-            return
-        }
-
-        let task = Process()
-        let pipe = Pipe()
-        task.standardOutput = pipe
-        task.standardError = pipe
-        task.launchPath = "/usr/bin/osascript"
-
-        var args: [String] = []
-        switch bundleID {
-        case browsers["Safari"]:
-            args = [
-                "-e", "tell application \"Safari\"",
-                "-e", "get URL of current tab of first window",
-                "-e", "end tell"
-            ]
-        case browsers["Chrome"], browsers["Brave"], browsers["Edge"], browsers["Vivaldi"]:
-            args = [
-                "-e", "tell application \"\(browserName)\"",
-                "-e", "get URL of active tab of first window",
-                "-e", "end tell"
-            ]
-        case browsers["Arc"], browsers["Zen"]:
-            args = [
-                "-e", "tell application \"\(browserName)\"",
-                "-e", "get URL of active tab of first window",
-                "-e", "end tell"
-            ]
-        case browsers["SigmaOS"]:
-            args = [
-                "-e", "tell application \"SigmaOS\"",
-                "-e", "get URL of active tab of first window",
-                "-e", "end tell"
-            ]
-        case browsers["Opera"]:
-            args = [
-                "-e", "tell application \"Opera\"",
-                "-e", "get URL of active tab of window 1",
-                "-e", "end tell"
-            ]
-        case browsers["Firefox"]:
-            args = [
-                "-e", "tell application \"Firefox\"",
-                "-e", "get URL of active tab of first window",
-                "-e", "end tell"
-            ]
-        default:
-            print("Unsupported browser: \(bundleID)")
-            return
-        }
-
-        task.arguments = args
-        print("Executing osascript for \(browserName)...")
-        print(args.joined(separator: " "))
-
-        do {
-            try task.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            if let output = String(data: data, encoding: .utf8) {
-                let trimmedOutput = output.trimmingCharacters(in: .whitespacesAndNewlines)
-                print("osascript result: \(trimmedOutput)")
-                if !trimmedOutput.isEmpty && !trimmedOutput.contains("error") {
-                    let urlToCopy = trimmedOutput
-                    let pasteboard = NSPasteboard.general
-                    pasteboard.clearContents()
-                    pasteboard.setString(urlToCopy, forType: .string)
-                    ClipboardManager.shared.copyURLToClipboard(
-                        urlToCopy,
-                        playSound: viewModel.urlCopyBehavior.contains(.playSound),
-                        showNotification: viewModel.urlCopyBehavior.contains(.showNotification)
-                    )
-                    print("Successfully copied URL: \(urlToCopy)")
-                } else {
-                    print("AppleScript failed with output: \(trimmedOutput)")
-                    handleCopyFallback(for: browserName)
-                }
-            }
-        } catch {
-            print("Failed to execute osascript: \(error)")
-            handleCopyFallback(for: browserName)
-        }
-    }
-
-    private func handleCopyFallback(for browserName: String) {
-        if browserName.lowercased() == "firefox" {
-            print("Using fallback sequence (Cmd+L, Cmd+C) for Firefox")
-            simulateFirefoxCopyURL()
-        } else if browserName.lowercased() == "zen" {
-            print("Using Zen shortcut simulation (Cmd+Shift+C)")
-            simulateZenCopyURLShortcut()
-        } else {
-            print("Using fallback sequence (Cmd+L, Cmd+A, Cmd+C)")
-            simulateCopyURLFallback()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            if let fallbackURL = NSPasteboard.general.string(forType: .string) {
+        // Release the shortcut meanwhile, so it can't catch the keystrokes we simulate.
+        isSimulatingKeyPress = true
+        updateHotKey()
+        Task { @MainActor in
+            if let url = await fetchURL(from: frontmostApp, browserName: browserName) {
                 ClipboardManager.shared.copyURLToClipboard(
-                    fallbackURL,
-                    playSound: self.viewModel.urlCopyBehavior.contains(.playSound),
-                    showNotification: self.viewModel.urlCopyBehavior.contains(.showNotification)
+                    url,
+                    playSound: viewModel.urlCopyBehavior.contains(.playSound),
+                    showNotification: viewModel.urlCopyBehavior.contains(.showNotification)
                 )
-                print("Fallback copied URL: \(fallbackURL)")
             } else {
-                print("Fallback did not retrieve any URL")
+                print("Could not get a URL from \(browserName)")
+                if viewModel.urlCopyBehavior.contains(.showNotification) {
+                    showHintNotification(body: "Couldn't get the link from \(browserName). Please try again.")
+                }
+            }
+            // Simulated events can arrive slightly later.
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            isSimulatingKeyPress = false
+            updateHotKey()
+        }
+    }
+
+    @MainActor
+    private func fetchURL(from app: NSRunningApplication, browserName: String) async -> String? {
+        switch browserName {
+        case "Firefox":
+            // Firefox doesn't expose its tabs to AppleScript.
+            return await keystrokeCopier.copyURL(from: app, using: .addressBar(escapeAfter: true))
+        case "Zen":
+            return await keystrokeCopier.copyURL(from: app, using: .copyURLShortcut)
+        default:
+            let tab = browserName == "Safari" ? "current tab" : "active tab"
+            let script = "tell application id \"\(app.bundleIdentifier ?? "")\" to get URL of \(tab) of first window"
+            if let url = await Self.runAppleScript(script) { return url }
+            // Dia only became scriptable in later versions; older ones have their own shortcut.
+            return await keystrokeCopier.copyURL(from: app, using: browserName == "Dia" ? .copyURLShortcut : .addressBar(escapeAfter: false))
+        }
+    }
+
+    /// Runs off the main thread: osascript can block for a long time, e.g. on the Automation prompt.
+    nonisolated private static func runAppleScript(_ script: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let task = Process()
+                let output = Pipe()
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                task.arguments = ["-e", script]
+                task.standardOutput = output
+                task.standardError = FileHandle.nullDevice
+                do {
+                    try task.run()
+                } catch {
+                    print("Failed to execute osascript: \(error)")
+                    continuation.resume(returning: nil)
+                    return
+                }
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                task.waitUntilExit()
+
+                let result = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                let succeeded = task.terminationStatus == 0 && !result.isEmpty && result != "missing value"
+                if !succeeded { print("osascript failed with status \(task.terminationStatus)") }
+                continuation.resume(returning: succeeded ? result : nil)
             }
         }
     }
-    
-    func simulateKeyPress(keyCode: CGKeyCode, flags: CGEventFlags = []) {
-        guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
-        keyDown?.flags = flags
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        keyUp?.flags = flags
-        keyDown?.post(tap: .cghidEventTap)
-        keyUp?.post(tap: .cghidEventTap)
-    }
-    
-    func simulateZenCopyURLShortcut() {
-        isSimulatingKeyPress = true
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_C), flags: [.maskCommand, .maskShift])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.isSimulatingKeyPress = false
+
+    private func showHintNotification(body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = "Hyperlink"
+        content.body = body
+        content.sound = UNNotificationSound(named: UNNotificationSoundName("error.caf"))
+        content.categoryIdentifier = "HYPERLINK_HINT"
+
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error { print("❌ Failed to show notification: \(error)") }
         }
     }
-    
-    func simulateFirefoxCopyURL() {
-        isSimulatingKeyPress = true
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_L), flags: [.maskCommand])
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_C), flags: [.maskCommand])
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_C), flags: [.maskCommand])
-        simulateKeyPress(keyCode: CGKeyCode(kVK_Escape), flags: [])
-        simulateKeyPress(keyCode: CGKeyCode(kVK_Escape), flags: [])
-        isSimulatingKeyPress = false
-    }
-    
-    func simulateCopyURLFallback() {
-        isSimulatingKeyPress = true
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_L), flags: [.maskCommand])
-        usleep(150_000)
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_A), flags: [.maskCommand])
-        usleep(150_000)
-        simulateKeyPress(keyCode: CGKeyCode(kVK_ANSI_C), flags: [.maskCommand])
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-            self.isSimulatingKeyPress = false
-        }
-    }
-    
+
     func updateLoginItemSettings() {
         let launchOnLogin = UserDefaults.standard.bool(forKey: kLaunchOnLoginKey)
         if #available(macOS 13.0, *) {
@@ -526,96 +414,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
     }
     
+    /// macOS shows its own prompt, with a button to System Settings, if permission is missing.
     func checkAccessibilityPermissions() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-        let accessEnabled = AXIsProcessTrustedWithOptions(options as CFDictionary)
-        let isTrusted = AXIsProcessTrusted()
-        
-        print("Accessibility access (with prompt): \(accessEnabled)")
-        print("Accessibility trust (AXIsProcessTrusted): \(isTrusted)")
-        
-        if !accessEnabled || !isTrusted {
-            DispatchQueue.main.async {
-                let alert = NSAlert()
-                alert.messageText = "Accessibility Permissions Required"
-                alert.informativeText = """
-                Hyperlink needs accessibility permissions to detect keyboard shortcuts.
-                Please go to:
-                System Settings → Privacy & Security → Accessibility
-                and enable it for Hyperlink.
-                """
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "Open System Settings")
-                alert.addButton(withTitle: "Later")
-                let response = alert.runModal()
-                if response == .alertFirstButtonReturn {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
-            }
-        }
+        print("Accessibility trusted: \(AXIsProcessTrustedWithOptions(options as CFDictionary))")
     }
-    
-    func checkImageAssets() {
-        let browserLogos = ["safari-logo", "chrome-logo", "firefox-logo", "edge-logo", "brave-logo",
-                            "opera-logo", "arc-logo", "vivaldi-logo", "zen-logo", "sigmaos-logo"]
-        for logoName in browserLogos {
-            if let image = NSImage(named: logoName) {
-                print("✅ Found image asset: \(logoName), size: \(image.size)")
-            } else {
-                print("❌ Missing image asset: \(logoName)")
-            }
-        }
-        let mainBundle = Bundle.main
-        if let resourcePath = mainBundle.resourcePath {
-            print("Resource path: \(resourcePath)")
-            do {
-                let files = try FileManager.default.contentsOfDirectory(atPath: resourcePath)
-                print("Files in resource path:")
-                for file in files {
-                    print("  - \(file)")
-                }
-            } catch {
-                print("Error listing files: \(error)")
-            }
-            if let assetCatalogs = try? FileManager.default.contentsOfDirectory(atPath: resourcePath).filter({ $0.hasSuffix(".car") }) {
-                print("Asset catalogs: \(assetCatalogs)")
-            }
-        }
-    }
-    
-    func showPermissionError() {
-        DispatchQueue.main.async {
-            let alert = NSAlert()
-            alert.messageText = "Permissions Required"
-            alert.informativeText = "Hyperlink needs permission to control other applications. Please go to System Preferences > Security & Privacy > Privacy > Automation and enable permissions for this app."
-            alert.addButton(withTitle: "Open System Preferences")
-            alert.addButton(withTitle: "Cancel")
-            let response = alert.runModal()
-            if response == .alertFirstButtonReturn {
-                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-            }
-        }
-    }
-    
-    func testURLGrabbing() {
-        getCurrentURL()
-    }
-    
-    func startSelfMonitor() {
-        Timer.scheduledTimer(withTimeInterval: 10.0, repeats: true) { _ in
-            let isTrusted = AXIsProcessTrusted()
-            let isActive = NSApp.isActive
-            let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "nil"
-            
-            print("""
-            🔎 Self-monitor:
-            • AX Trusted: \(isTrusted)
-            • App isActive: \(isActive)
-            • Frontmost app: \(bundleID)
-            """)
-        }
-    }
-    
 }
