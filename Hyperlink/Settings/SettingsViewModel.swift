@@ -1,95 +1,60 @@
 import SwiftUI
-import Carbon
-
-struct URLCopyBehavior: OptionSet {
-    let rawValue: Int
-    
-    static let showNotification = URLCopyBehavior(rawValue: 1 << 0)
-    static let playSound        = URLCopyBehavior(rawValue: 1 << 1)
-    static let silentCopy       = URLCopyBehavior(rawValue: 1 << 2)
-}
 
 class SettingsViewModel: ObservableObject {
     
-    @Published var selectedMenubarIcon: String {
-        didSet {
-            // Salvează în UserDefaults
-            UserDefaults.standard.set(selectedMenubarIcon, forKey: "SelectedMenubarIcon")
-            // Postează notificare pentru actualizarea iconiței în menubar
-            NotificationCenter.default.post(name: NSNotification.Name("MenubarIconChanged"), object: nil)
-        }
-    }
-    
     private let appDelegate: AppDelegate
+    let permissions = Permissions()
     
-    @Published var launchOnLogin: Bool
-    @Published var enabledBrowsers: Set<String>
-    @Published var shortcutKeyCode: UInt16
-    @Published var shortcutModifiers: UInt32
+    /// Hyperlink has never run on this Mac before.
+    let isFirstLaunch: Bool
+    /// Keeps the current shortcut from being acted on while the user types a new one.
+    var isRecordingShortcut = false
+    
+    @Published private(set) var launchOnLogin: Bool
+    @Published private(set) var enabledBrowsers: Set<String>
+    @Published private(set) var shortcut: Shortcut
+    @Published private(set) var markdownShortcut: Shortcut
+    @Published private(set) var markdownShortcutEnabled: Bool
+    
+    var activeMarkdownShortcut: Shortcut? { markdownShortcutEnabled ? markdownShortcut : nil }
+    @Published var removeTrackingParameters: Bool {
+        didSet { UserDefaults.standard.set(removeTrackingParameters, forKey: "RemoveTrackingParameters") }
+    }
     @Published var checkUpdatesAutomatically: Bool = true
     @Published var debugLoggingEnabled: Bool = false
     
-    // Add URL copy behavior property
-    @Published var urlCopyBehavior: URLCopyBehavior = .showNotification
-    
-    // Add the selected sound name property
-    @Published var selectedSoundName: String = "copy-sound" {
-        didSet {
-            UserDefaults.standard.set(selectedSoundName, forKey: "SelectedSoundName")
-            
-            ClipboardManager.shared.selectedSoundName = selectedSoundName
-            ClipboardManager.shared.savePreferences()
-            
-            print("New sound name saved: \(selectedSoundName)")
-        }
+    @Published var copyMessage: CopyMessage { didSet { saveFeedback() } }
+    @Published var playsSound: Bool { didSet { saveFeedback() } }
+    @Published var selectedSoundName: String {
+        didSet { UserDefaults.standard.set(selectedSoundName, forKey: "SelectedSoundName") }
     }
     
     let sparkleUpdater = SparkleUpdater()
-    
-    var browsers: [String] {
-        return Array(appDelegate.browsers.keys)
-    }
-    
-    var shortcutDisplayString: String {
-        if shortcutKeyCode == 0 && shortcutModifiers == 0 {
-            return "Click to record"
-        }
-        
-        let modifierString = modifiersToString(shortcutModifiers)
-        let keyString = keyCodeToString(shortcutKeyCode)
-        return "\(modifierString)\(keyString)"
-    }
     
     init(appDelegate: AppDelegate) {
         self.appDelegate = appDelegate
         
         let defaults = UserDefaults.standard
         
-        self.launchOnLogin = defaults.bool(forKey: appDelegate.kLaunchOnLoginKey)
+        isFirstLaunch = !defaults.bool(forKey: "HasLaunchedOnce")
+        launchOnLogin = defaults.bool(forKey: "LaunchOnLogin")
+        enabledBrowsers = Set(defaults.stringArray(forKey: "EnabledBrowsers") ?? Browser.all.map(\.name))
         
-        if let savedBrowsers = defaults.stringArray(forKey: appDelegate.kEnabledBrowsersKey) {
-            self.enabledBrowsers = Set(savedBrowsers)
-        } else {
-            self.enabledBrowsers = Set(appDelegate.browsers.keys)
-        }
-        
-        self.selectedMenubarIcon = UserDefaults.standard.string(forKey: "SelectedMenubarIcon") ?? "EXTL"
-        
-        self.shortcutKeyCode = UInt16(defaults.integer(forKey: appDelegate.kShortcutKeyCodeKey))
-        self.shortcutModifiers = UInt32(defaults.integer(forKey: appDelegate.kShortcutModifiersKey))
+        shortcut = Self.savedShortcut("Shortcut") ?? .defaultCopyURL
+        markdownShortcut = Self.savedShortcut("MarkdownShortcut") ?? .defaultCopyMarkdown
+        markdownShortcutEnabled = defaults.object(forKey: "MarkdownShortcutEnabled") as? Bool ?? true
+        removeTrackingParameters = defaults.object(forKey: "RemoveTrackingParameters") as? Bool ?? true
         
         // Load auto update check preference
         self.checkUpdatesAutomatically = defaults.object(forKey: "CheckUpdatesAutomatically") as? Bool ?? true
         
-        // Load URL copy behavior
-        if let rawValue = defaults.object(forKey: "URLCopyBehavior") as? Int {
-            self.urlCopyBehavior = URLCopyBehavior(rawValue: rawValue)
-        }
+        // Saved as flags since the first versions: 1 notification, 2 sound, 4 silent, 8 on screen.
+        let feedback = defaults.object(forKey: "URLCopyBehavior") as? Int ?? 8
+        copyMessage = feedback & 8 != 0 ? .onScreen : feedback & 1 != 0 ? .notification : .none
+        playsSound = feedback & 2 != 0
+        selectedSoundName = defaults.string(forKey: "SelectedSoundName") ?? "copy-sound"
         
         self.debugLoggingEnabled = defaults.bool(forKey: "DebugLoggingEnabled")
-        
-        // Load selected sound name
-        self.selectedSoundName = defaults.string(forKey: "SelectedSoundName") ?? "copy-sound"
         
         if debugLoggingEnabled {
             startDebugLogging()
@@ -98,54 +63,71 @@ class SettingsViewModel: ObservableObject {
         sparkleUpdater.automaticallyChecksForUpdates = checkUpdatesAutomatically
         
         // Don't check on the very first launch
-        let launchedOnce = defaults.bool(forKey: "HasLaunchedOnce")
         defaults.set(true, forKey: "HasLaunchedOnce")
-        if checkUpdatesAutomatically && launchedOnce {
+        if checkUpdatesAutomatically && !isFirstLaunch {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 self.sparkleUpdater.checkForUpdatesInBackground()
             }
         }
     }
     
-    func toggleBehavior(_ behavior: URLCopyBehavior, enabled: Bool) {
-        if enabled {
-            if behavior == .silentCopy {
-                urlCopyBehavior = [.silentCopy]
-            } else {
-                urlCopyBehavior.remove(.silentCopy)
-                urlCopyBehavior.insert(behavior)
-            }
-        } else {
-            urlCopyBehavior.remove(behavior)
+    private func saveFeedback() {
+        let message = switch copyMessage {
+        case .onScreen: 8
+        case .notification: 1
+        case .none: 0
         }
-        UserDefaults.standard.set(urlCopyBehavior.rawValue, forKey: "URLCopyBehavior")
+        UserDefaults.standard.set(message | (playsSound ? 2 : 0), forKey: "URLCopyBehavior")
     }
     
-    
-    func updateLoginSetting(enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: appDelegate.kLaunchOnLoginKey)
+    func setLaunchOnLogin(_ enabled: Bool) {
+        launchOnLogin = enabled
+        UserDefaults.standard.set(enabled, forKey: "LaunchOnLogin")
         appDelegate.updateLoginItemSettings()
     }
     
-    func saveEnabledBrowsers() {
-        UserDefaults.standard.set(Array(enabledBrowsers), forKey: appDelegate.kEnabledBrowsersKey)
-        appDelegate.updateHotKey()
+    func setBrowser(_ browser: Browser, enabled: Bool) {
+        if enabled {
+            enabledBrowsers.insert(browser.name)
+        } else {
+            enabledBrowsers.remove(browser.name)
+        }
+        UserDefaults.standard.set(enabledBrowsers.sorted(), forKey: "EnabledBrowsers")
+        appDelegate.updateHotKeys()
     }
     
-    func recordShortcut(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
-        self.shortcutKeyCode = keyCode
-        self.shortcutModifiers = UInt32(modifiers.rawValue)
-        
-        // Save to UserDefaults
+    func setShortcut(_ shortcut: Shortcut) {
+        self.shortcut = shortcut
+        save(shortcut, as: "Shortcut")
+        appDelegate.updateHotKeys()
+    }
+    
+    func setMarkdownShortcut(_ shortcut: Shortcut) {
+        markdownShortcut = shortcut
+        save(shortcut, as: "MarkdownShortcut")
+        appDelegate.updateHotKeys()
+    }
+    
+    func setMarkdownShortcutEnabled(_ enabled: Bool) {
+        markdownShortcutEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: "MarkdownShortcutEnabled")
+        appDelegate.updateHotKeys()
+    }
+    
+    private static func savedShortcut(_ name: String) -> Shortcut? {
         let defaults = UserDefaults.standard
-        defaults.set(shortcutKeyCode, forKey: appDelegate.kShortcutKeyCodeKey)
-        defaults.set(shortcutModifiers, forKey: appDelegate.kShortcutModifiersKey)
-        
-        // Register the new shortcut
-        appDelegate.registerShortcut()
-        
-        // Print debug information
-        print("Recorded Shortcut: Key Code = \(keyCode), Modifiers = \(modifiers.rawValue)")
+        guard let keyCode = defaults.object(forKey: name + "KeyCode") as? Int,
+              let modifiers = defaults.object(forKey: name + "Modifiers") as? Int else { return nil }
+        return Shortcut(keyCode: UInt16(truncatingIfNeeded: keyCode), modifiers: .init(rawValue: UInt(truncatingIfNeeded: modifiers)))
+    }
+    
+    private func save(_ shortcut: Shortcut, as name: String) {
+        UserDefaults.standard.set(Int(shortcut.keyCode), forKey: name + "KeyCode")
+        UserDefaults.standard.set(Int(shortcut.modifiers.rawValue), forKey: name + "Modifiers")
+    }
+    
+    func showWelcome() {
+        appDelegate.showWelcome()
     }
     
     func checkForUpdates() {
@@ -224,15 +206,17 @@ class SettingsViewModel: ObservableObject {
         }
     }
 
-    var diagnosticInfo: String {
+    @MainActor var diagnosticInfo: String {
         let info = Bundle.main.infoDictionary
         return """
         Hyperlink \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))
         macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)
-        Accessibility permission: \(AXIsProcessTrusted())
-        Shortcut: \(shortcutDisplayString)
+        \(AccessibilitySetting.current.name): \(Permissions.isLimitedToChosenApps ? "only chosen apps" : Permissions.canPressKeys ? "allowed" : "not allowed")
+        Shortcut: \(shortcut.displayString)
+        Markdown shortcut: \(activeMarkdownShortcut?.displayString ?? "off")
+        Remove tracking parameters: \(removeTrackingParameters)
         Enabled browsers: \(enabledBrowsers.sorted().joined(separator: ", "))
-        Notification: \(urlCopyBehavior.contains(.showNotification)), sound: \(urlCopyBehavior.contains(.playSound)), silent: \(urlCopyBehavior.contains(.silentCopy))
+        Message: \(copyMessage), sound: \(playsSound)
         """
     }
 
@@ -248,109 +232,23 @@ class SettingsViewModel: ObservableObject {
     func resetToDefaults() {
         let defaults = UserDefaults.standard
         
-        // Reset launch on login
-        launchOnLogin = false
-        defaults.set(false, forKey: appDelegate.kLaunchOnLoginKey)
-        appDelegate.updateLoginItemSettings()
+        setLaunchOnLogin(false)
         
-        // Reset enabled browsers to all browsers
-        enabledBrowsers = Set(appDelegate.browsers.keys)
-        defaults.set(Array(enabledBrowsers), forKey: appDelegate.kEnabledBrowsersKey)
+        enabledBrowsers = Set(Browser.all.map(\.name))
+        defaults.set(enabledBrowsers.sorted(), forKey: "EnabledBrowsers")
         
-        // Reset shortcut to Command+Shift+C
-        shortcutKeyCode = UInt16(kVK_ANSI_C)
-        shortcutModifiers = UInt32(NSEvent.ModifierFlags.command.rawValue | NSEvent.ModifierFlags.shift.rawValue)
-        defaults.set(shortcutKeyCode, forKey: appDelegate.kShortcutKeyCodeKey)
-        defaults.set(shortcutModifiers, forKey: appDelegate.kShortcutModifiersKey)
-        appDelegate.registerShortcut()
+        setShortcut(.defaultCopyURL)
+        setMarkdownShortcut(.defaultCopyMarkdown)
+        setMarkdownShortcutEnabled(true)
+        removeTrackingParameters = true
         
         // Reset other settings
         setAutoUpdateCheck(enabled: true)
         
-        urlCopyBehavior = .showNotification
-        defaults.set(urlCopyBehavior.rawValue, forKey: "URLCopyBehavior")
-        selectedMenubarIcon = "EXTL"
-        
-        // Reset selected sound name
+        copyMessage = .onScreen
+        playsSound = false
         selectedSoundName = "copy-sound"
-        defaults.set(selectedSoundName, forKey: "SelectedSoundName")
         
         print("All settings have been reset to defaults")
-    }
-    
-    private func modifiersToString(_ modifiers: UInt32) -> String {
-        var result = ""
-        let modifierFlags = NSEvent.ModifierFlags(rawValue: UInt(modifiers))
-        
-        if modifierFlags.contains(.control) { result += "⌃" }
-        if modifierFlags.contains(.option) { result += "⌥" }
-        if modifierFlags.contains(.shift) { result += "⇧" }
-        if modifierFlags.contains(.command) { result += "⌘" }
-        
-        return result
-    }
-    
-    private func keyCodeToString(_ keyCode: UInt16) -> String {
-        switch Int(keyCode) {
-        case kVK_ANSI_A: return "A"
-        case kVK_ANSI_B: return "B"
-        case kVK_ANSI_C: return "C"
-        case kVK_ANSI_D: return "D"
-        case kVK_ANSI_E: return "E"
-        case kVK_ANSI_F: return "F"
-        case kVK_ANSI_G: return "G"
-        case kVK_ANSI_H: return "H"
-        case kVK_ANSI_I: return "I"
-        case kVK_ANSI_J: return "J"
-        case kVK_ANSI_K: return "K"
-        case kVK_ANSI_L: return "L"
-        case kVK_ANSI_M: return "M"
-        case kVK_ANSI_N: return "N"
-        case kVK_ANSI_O: return "O"
-        case kVK_ANSI_P: return "P"
-        case kVK_ANSI_Q: return "Q"
-        case kVK_ANSI_R: return "R"
-        case kVK_ANSI_S: return "S"
-        case kVK_ANSI_T: return "T"
-        case kVK_ANSI_U: return "U"
-        case kVK_ANSI_V: return "V"
-        case kVK_ANSI_W: return "W"
-        case kVK_ANSI_X: return "X"
-        case kVK_ANSI_Y: return "Y"
-        case kVK_ANSI_Z: return "Z"
-        case kVK_ANSI_0: return "0"
-        case kVK_ANSI_1: return "1"
-        case kVK_ANSI_2: return "2"
-        case kVK_ANSI_3: return "3"
-        case kVK_ANSI_4: return "4"
-        case kVK_ANSI_5: return "5"
-        case kVK_ANSI_6: return "6"
-        case kVK_ANSI_7: return "7"
-        case kVK_ANSI_8: return "8"
-        case kVK_ANSI_9: return "9"
-        case kVK_Space: return "Space"
-        case kVK_Return: return "↩"
-        case kVK_Tab: return "⇥"
-        case kVK_Escape: return "⎋"
-        case kVK_Delete: return "⌫"
-        case kVK_ForwardDelete: return "⌦"
-        case kVK_LeftArrow: return "←"
-        case kVK_RightArrow: return "→"
-        case kVK_UpArrow: return "↑"
-        case kVK_DownArrow: return "↓"
-        case kVK_F1: return "F1"
-        case kVK_F2: return "F2"
-        case kVK_F3: return "F3"
-        case kVK_F4: return "F4"
-        case kVK_F5: return "F5"
-        case kVK_F6: return "F6"
-        case kVK_F7: return "F7"
-        case kVK_F8: return "F8"
-        case kVK_F9: return "F9"
-        case kVK_F10: return "F10"
-        case kVK_F11: return "F11"
-        case kVK_F12: return "F12"
-        default: return "Key(\(keyCode))"
-        }
     }
 }

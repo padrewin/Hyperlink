@@ -11,6 +11,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		8DAA00010000000000000002 /* HyperlinkTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = HyperlinkTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		8DDFD5E52D70AB0600FFAA72 /* Hyperlink.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Hyperlink.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -23,10 +24,21 @@
 			);
 			target = 8D5EAC642D6F1CE60068F4C8 /* Hyperlink */;
 		};
+		8DAA00010000000000000004 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Links/CopiedLink.swift,
+				Links/LinkCleaner.swift,
+				Utils/AccessibilitySetting.swift,
+				Utils/Shortcut.swift,
+			);
+			target = 8DAA00010000000000000001 /* HyperlinkTests */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		8D5EAC672D6F1CE60068F4C8 /* Hyperlink */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (8D15BCAD2D709BA20021DC6D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Hyperlink; sourceTree = "<group>"; };
+		8D5EAC672D6F1CE60068F4C8 /* Hyperlink */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (8D15BCAD2D709BA20021DC6D /* PBXFileSystemSynchronizedBuildFileExceptionSet */, 8DAA00010000000000000004 /* PBXFileSystemSynchronizedBuildFileExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Hyperlink; sourceTree = "<group>"; };
+		8DAA00010000000000000003 /* HyperlinkTests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = HyperlinkTests; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -38,6 +50,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8DAA00010000000000000006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -45,7 +64,9 @@
 			isa = PBXGroup;
 			children = (
 				8D5EAC672D6F1CE60068F4C8 /* Hyperlink */,
+				8DAA00010000000000000003 /* HyperlinkTests */,
 				8DDFD5E52D70AB0600FFAA72 /* Hyperlink.app */,
+				8DAA00010000000000000002 /* HyperlinkTests.xctest */,
 				8D8526382E17DE3D00408FFA /* Frameworks */,
 			);
 			sourceTree = "<group>";
@@ -83,6 +104,25 @@
 			productReference = 8DDFD5E52D70AB0600FFAA72 /* Hyperlink.app */;
 			productType = "com.apple.product-type.application";
 		};
+		8DAA00010000000000000001 /* HyperlinkTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8DAA00010000000000000007 /* Build configuration list for PBXNativeTarget "HyperlinkTests" */;
+			buildPhases = (
+				8DAA00010000000000000005 /* Sources */,
+				8DAA00010000000000000006 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				8DAA00010000000000000003 /* HyperlinkTests */,
+			);
+			name = HyperlinkTests;
+			productName = HyperlinkTests;
+			productReference = 8DAA00010000000000000002 /* HyperlinkTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -117,6 +157,7 @@
 			projectRoot = "";
 			targets = (
 				8D5EAC642D6F1CE60068F4C8 /* Hyperlink */,
+				8DAA00010000000000000001 /* HyperlinkTests */,
 			);
 		};
 /* End PBXProject section */
@@ -133,6 +174,13 @@
 
 /* Begin PBXSourcesBuildPhase section */
 		8D5EAC612D6F1CE60068F4C8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8DAA00010000000000000005 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -268,13 +316,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Hyperlink/URLGrabber.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 110;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Hyperlink/Preview Content\"";
 				DEVELOPMENT_TEAM = "";
@@ -292,7 +341,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0.7;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.padrewin.Hyperlink;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -307,13 +356,14 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Hyperlink/URLGrabber.entitlements;
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 107;
+				CURRENT_PROJECT_VERSION = 110;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Hyperlink/Preview Content\"";
 				DEVELOPMENT_TEAM = "";
@@ -331,12 +381,38 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 1.0.7;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.padrewin.Hyperlink;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				"PROVISIONING_PROFILE_SPECIFIER[sdk=macosx*]" = "";
 				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		8DAA00010000000000000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.padrewin.HyperlinkTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		8DAA00010000000000000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.padrewin.HyperlinkTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 			};
 			name = Release;
@@ -358,6 +434,15 @@
 			buildConfigurations = (
 				8D5EAC752D6F1CE70068F4C8 /* Debug */,
 				8D5EAC762D6F1CE70068F4C8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		8DAA00010000000000000007 /* Build configuration list for PBXNativeTarget "HyperlinkTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8DAA00010000000000000008 /* Debug */,
+				8DAA00010000000000000009 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

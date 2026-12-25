@@ -52,4 +52,4 @@ body:
     id: extra
     attributes:
       label: Anything else?
-      description: Screenshots or a debug log can help. The debug log includes the links you copied, so remove any private ones first.
+      description: Screenshots or a debug log can help. The debug log includes the sites you copied links from, so remove any private ones first.

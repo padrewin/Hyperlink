@@ -5,11 +5,15 @@ on:
     paths:
       - 'Hyperlink.xcodeproj/**'
       - 'Hyperlink/**'
+      - 'HyperlinkTests/**'
+      - '.github/workflows/xcode-build.yml'
   pull_request:
     branches: [ master ]
     paths:
       - 'Hyperlink.xcodeproj/**'
       - 'Hyperlink/**'
+      - 'HyperlinkTests/**'
+      - '.github/workflows/xcode-build.yml'
 jobs:
   build:
     runs-on: macos-latest
@@ -17,6 +21,16 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
       
+      - name: Test
+        run: |
+          xcodebuild test \
+            -project Hyperlink.xcodeproj \
+            -scheme "Hyperlink" \
+            -destination 'platform=macOS' \
+            CODE_SIGN_IDENTITY=- \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM=
+
       - name: Build and Archive
         run: |
           xcodebuild -version
