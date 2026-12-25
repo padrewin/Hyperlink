@@ -1,0 +1,23 @@
+name: 🚀 Feature Request
+description: Suggest a new feature or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Hyperlink to do?
+      placeholder: Copy the links of all open tabs at once.
+    validations:
+      required: true
+  - type: textarea
+    id: reason
+    attributes:
+      label: What would it help you with?
+      description: How do you do it today?
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Examples from other apps, sketches or screenshots. If you'd like to build it yourself, say so here.

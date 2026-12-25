@@ -1,0 +1,55 @@
+name: 🐛 Bug Report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Also tell us what you expected instead.
+      placeholder: I pressed the shortcut in Firefox and nothing was copied.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a page in Firefox
+        2. Press ⇧⌘C
+        3. Paste somewhere else
+    validations:
+      required: true
+  - type: dropdown
+    id: browsers
+    attributes:
+      label: Which browsers does it happen in?
+      multiple: true
+      options:
+        - Safari
+        - Chrome
+        - Arc
+        - Edge
+        - Brave
+        - Firefox
+        - Opera
+        - Vivaldi
+        - Zen
+        - SigmaOS
+        - Dia
+        - It isn't about a browser
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Copy the diagnostics from Hyperlink's settings and paste them here. If you can't, write your Hyperlink and macOS versions.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots or a debug log can help. The debug log includes the links you copied, so remove any private ones first.
