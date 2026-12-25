@@ -44,10 +44,7 @@ class SettingsViewModel: ObservableObject {
         }
     }
     
-    // Add the updateChecker property
-    let updateChecker = UpdateChecker()
-    
-    private let sparkleUpdater = SparkleUpdater()
+    let sparkleUpdater = SparkleUpdater()
     
     var browsers: [String] {
         return Array(appDelegate.browsers.keys)
@@ -82,16 +79,28 @@ class SettingsViewModel: ObservableObject {
         self.shortcutModifiers = UInt32(defaults.integer(forKey: appDelegate.kShortcutModifiersKey))
         
         // Load auto update check preference
-        self.checkUpdatesAutomatically = defaults.bool(forKey: "CheckUpdatesAutomatically")
+        self.checkUpdatesAutomatically = defaults.object(forKey: "CheckUpdatesAutomatically") as? Bool ?? true
         
         // Load URL copy behavior
-        let rawValue = defaults.integer(forKey: "URLCopyBehavior")
-        self.urlCopyBehavior = URLCopyBehavior(rawValue: rawValue)
+        if let rawValue = defaults.object(forKey: "URLCopyBehavior") as? Int {
+            self.urlCopyBehavior = URLCopyBehavior(rawValue: rawValue)
+        }
+        
+        self.debugLoggingEnabled = defaults.bool(forKey: "DebugLoggingEnabled")
         
         // Load selected sound name
         self.selectedSoundName = defaults.string(forKey: "SelectedSoundName") ?? "copy-sound"
         
-        if checkUpdatesAutomatically {
+        if debugLoggingEnabled {
+            startDebugLogging()
+        }
+        
+        sparkleUpdater.automaticallyChecksForUpdates = checkUpdatesAutomatically
+        
+        // Don't check on the very first launch
+        let launchedOnce = defaults.bool(forKey: "HasLaunchedOnce")
+        defaults.set(true, forKey: "HasLaunchedOnce")
+        if checkUpdatesAutomatically && launchedOnce {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
                 self.sparkleUpdater.checkForUpdatesInBackground()
             }
@@ -120,6 +129,7 @@ class SettingsViewModel: ObservableObject {
     
     func saveEnabledBrowsers() {
         UserDefaults.standard.set(Array(enabledBrowsers), forKey: appDelegate.kEnabledBrowsersKey)
+        appDelegate.updateHotKey()
     }
     
     func recordShortcut(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) {
@@ -131,14 +141,6 @@ class SettingsViewModel: ObservableObject {
         defaults.set(shortcutKeyCode, forKey: appDelegate.kShortcutKeyCodeKey)
         defaults.set(shortcutModifiers, forKey: appDelegate.kShortcutModifiersKey)
         
-        let launchedOnce = defaults.bool(forKey: "HasLaunchedOnce")
-        if checkUpdatesAutomatically && launchedOnce {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                self.sparkleUpdater.checkForUpdatesInBackground()
-            }
-        }
-        defaults.set(true, forKey: "HasLaunchedOnce")
-        
         // Register the new shortcut
         appDelegate.registerShortcut()
         
@@ -146,13 +148,14 @@ class SettingsViewModel: ObservableObject {
         print("Recorded Shortcut: Key Code = \(keyCode), Modifiers = \(modifiers.rawValue)")
     }
     
-    func checkForUpdates(completion: ((Bool) -> Void)? = nil) {
+    func checkForUpdates() {
         sparkleUpdater.checkForUpdates()
     }
     
     func setAutoUpdateCheck(enabled: Bool) {
         self.checkUpdatesAutomatically = enabled
         UserDefaults.standard.set(enabled, forKey: "CheckUpdatesAutomatically")
+        sparkleUpdater.automaticallyChecksForUpdates = enabled
     }
     
     // Methods for debug functionality
@@ -172,18 +175,18 @@ class SettingsViewModel: ObservableObject {
         let logFileURL = getLogFileURL()
         
         // Redirect stdout and stderr to the log file
-        freopen(logFileURL.path.cString(using: .ascii), "a+", stdout)
-        freopen(logFileURL.path.cString(using: .ascii), "a+", stderr)
+        freopen(logFileURL.path, "a+", stdout)
+        freopen(logFileURL.path, "a+", stderr)
+        setvbuf(stdout, nil, _IOLBF, 0) // write each line right away
         
         print("Debug logging started at \(Date())")
     }
 
     private func stopDebugLogging() {
         // Close file handles and reset to default
-        fflush(stdout)
-        fflush(stderr)
-        
         print("Debug logging stopped at \(Date())")
+        freopen("/dev/null", "a", stdout)
+        freopen("/dev/null", "a", stderr)
     }
 
     func saveDebugFile() {
@@ -197,6 +200,10 @@ class SettingsViewModel: ObservableObject {
         savePanel.begin { result in
             if result == .OK, let url = savePanel.url {
                 do {
+                    // The save panel has already asked about replacing an existing file
+                    if FileManager.default.fileExists(atPath: url.path) {
+                        try FileManager.default.removeItem(at: url)
+                    }
                     try FileManager.default.copyItem(at: logFileURL, to: url)
                     
                     // Show success alert
@@ -217,9 +224,24 @@ class SettingsViewModel: ObservableObject {
         }
     }
 
+    var diagnosticInfo: String {
+        let info = Bundle.main.infoDictionary
+        return """
+        Hyperlink \(info?["CFBundleShortVersionString"] ?? "?") (\(info?["CFBundleVersion"] ?? "?"))
+        macOS: \(ProcessInfo.processInfo.operatingSystemVersionString)
+        Accessibility permission: \(AXIsProcessTrusted())
+        Shortcut: \(shortcutDisplayString)
+        Enabled browsers: \(enabledBrowsers.sorted().joined(separator: ", "))
+        Notification: \(urlCopyBehavior.contains(.showNotification)), sound: \(urlCopyBehavior.contains(.playSound)), silent: \(urlCopyBehavior.contains(.silentCopy))
+        """
+    }
+
     private func getLogFileURL() -> URL {
-        let documentsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        return documentsDirectory.appendingPathComponent("hyperlink_debug.log")
+        // Not in Documents: macOS would ask for access to it at every new install.
+        let directory = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Logs/Hyperlink")
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("hyperlink_debug.log")
     }
     
     // Resetting to defaults
@@ -243,8 +265,11 @@ class SettingsViewModel: ObservableObject {
         appDelegate.registerShortcut()
         
         // Reset other settings
-        checkUpdatesAutomatically = true
-        defaults.set(true, forKey: "CheckUpdatesAutomatically")
+        setAutoUpdateCheck(enabled: true)
+        
+        urlCopyBehavior = .showNotification
+        defaults.set(urlCopyBehavior.rawValue, forKey: "URLCopyBehavior")
+        selectedMenubarIcon = "EXTL"
         
         // Reset selected sound name
         selectedSoundName = "copy-sound"

@@ -300,7 +300,7 @@ struct GeneralSettingsCard: View {
                         Toggle("", isOn: $viewModel.launchOnLogin)
                             .toggleStyle(SwitchToggleStyle())
                             .labelsHidden()
-                            .onChange(of: viewModel.launchOnLogin) { newValue in
+                            .onChange(of: viewModel.launchOnLogin) { _, newValue in
                                 viewModel.updateLoginSetting(enabled: newValue)
                             }
                     }
@@ -350,14 +350,9 @@ struct GeneralSettingsCard: View {
                     
                     HStack(spacing: 15) {
                         Button(action: {
-                            // Comprehensive diagnostic information
-                            let diagnosticInfo = """
-                            ...
-                            """
-                            
                             let pasteboard = NSPasteboard.general
                             pasteboard.clearContents()
-                            pasteboard.setString(diagnosticInfo, forType: .string)
+                            pasteboard.setString(viewModel.diagnosticInfo, forType: .string)
                             
                             let alert = NSAlert()
                             alert.messageText = "Diagnostics Copied"
@@ -371,7 +366,15 @@ struct GeneralSettingsCard: View {
                         .buttonStyle(CardButtonStyle())
                         
                         Button(action: {
-                            viewModel.resetToDefaults()
+                            let alert = NSAlert()
+                            alert.messageText = "Reset all settings?"
+                            alert.informativeText = "The shortcut, browsers, notifications, sound and menubar icon go back to their defaults."
+                            alert.alertStyle = .warning
+                            alert.addButton(withTitle: "Reset")
+                            alert.addButton(withTitle: "Cancel")
+                            if alert.runModal() == .alertFirstButtonReturn {
+                                viewModel.resetToDefaults()
+                            }
                         }) {
                             Label("Reset Settings", systemImage: "arrow.counterclockwise")
                                 .frame(maxWidth: .infinity)
@@ -380,28 +383,7 @@ struct GeneralSettingsCard: View {
                     }
                     
                     Button(action: {
-                        viewModel.checkForUpdates { updateAvailable in
-                            DispatchQueue.main.async {
-                                if updateAvailable {
-                                    let alert = NSAlert()
-                                    alert.messageText = "Update Available"
-                                    alert.informativeText = "A new version of Hyperlink is available. Would you like to download it?"
-                                    alert.alertStyle = .informational
-                                    alert.addButton(withTitle: "Download")
-                                    alert.addButton(withTitle: "Cancel")
-                                    let response = alert.runModal()
-                                    if response == .alertFirstButtonReturn {
-                                        NSWorkspace.shared.open(URL(string: "https://github.com/padrewin/hyperlink/releases")!)
-                                    }
-                                } else {
-                                    let alert = NSAlert()
-                                    alert.messageText = "No Updates Available"
-                                    alert.informativeText = "You are running the latest version of Hyperlink."
-                                    alert.alertStyle = .informational
-                                    alert.runModal()
-                                }
-                            }
-                        }
+                        viewModel.checkForUpdates()
                     }) {
                         Label("Check for Updates", systemImage: "arrow.clockwise")
                             .frame(maxWidth: .infinity)
@@ -444,17 +426,12 @@ struct BrowsersSettingsCard: View {
                                     .frame(minWidth: 20, alignment: .leading)
                                 if browser == "Arc" {
                                     InfoTooltip(
-                                        text: "Arc has a built-in URL copy shortcut. \nEnabling this may cause conflicts.",
+                                        text: "Arc has a built-in URL copy shortcut (⇧⌘C). \nIf you use the same one, Hyperlink handles it instead.",
                                         hoverDelay: 0.02
                                     )
                                 } else if browser == "Dia" {
                                     InfoTooltip(
-                                        text: "Dia uses ⌘⇧C to copy the active tab’s URL. \nThis shortcut is simulated automatically.",
-                                        hoverDelay: 0.02
-                                    )
-                                } else if browser == "Firefox" {
-                                    InfoTooltip(
-                                        text: "This will work only if \"devtools.policy.disabled\" is set to true in Mozilla to disable dev tools. \nOr using other shortcut than ⇧⌘C.",
+                                        text: "Dia has a built-in URL copy shortcut (⇧⌘C). \nIf you use the same one, Hyperlink handles it instead.",
                                         hoverDelay: 0.02
                                     )
                                 }
@@ -544,40 +521,34 @@ struct ShortcutSettingsCard: View {
                                 )
                         }
                         .buttonStyle(PlainButtonStyle())
-                        .onAppear {
-                            NotificationCenter.default.addObserver(
-                                forName: Notification.Name("KeyEventReceived"),
-                                object: nil,
-                                queue: .main
-                            ) { notification in
-                                guard isRecording,
-                                      let event = notification.object as? NSEvent,
-                                      event.type == .keyDown else { return }
-                                
-                                // Dacă se apasă Escape, anulăm înregistrarea și revenim la shortcut-ul anterior
-                                if event.keyCode == UInt16(kVK_Escape) {
-                                    print("Recording canceled. Reverting to old shortcut.")
-                                    viewModel.recordShortcut(keyCode: oldKeyCode, modifiers: oldModifiers)
-                                    isRecording = false
-                                    return
-                                }
-                                
-                                // Obținem modificatoarele din eveniment
-                                let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                                
-                                // Verificăm dacă nu a fost apăsată nicio tastă modificatoare
-                                if mods.isEmpty {
-                                    print("Invalid shortcut: must include at least one modifier key")
-                                    // Revert la shortcut-ul anterior și oprește înregistrarea
-                                    viewModel.recordShortcut(keyCode: oldKeyCode, modifiers: oldModifiers)
-                                    isRecording = false
-                                    return
-                                }
-                                
-                                // Dacă e o tastă validă (non-modifier), înregistrăm shortcut-ul
-                                viewModel.recordShortcut(keyCode: event.keyCode, modifiers: mods)
+                        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("KeyEventReceived"))) { notification in
+                            guard isRecording,
+                                  let event = notification.object as? NSEvent,
+                                  event.type == .keyDown else { return }
+                            
+                            // Dacă se apasă Escape, anulăm înregistrarea și revenim la shortcut-ul anterior
+                            if event.keyCode == UInt16(kVK_Escape) {
+                                print("Recording canceled. Reverting to old shortcut.")
+                                viewModel.recordShortcut(keyCode: oldKeyCode, modifiers: oldModifiers)
                                 isRecording = false
+                                return
                             }
+                            
+                            // Obținem modificatoarele din eveniment
+                            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock)
+                            
+                            // Verificăm dacă nu a fost apăsată nicio tastă modificatoare
+                            if !GlobalHotKey.isValid(keyCode: event.keyCode, modifiers: mods) {
+                                print("Invalid shortcut: must include at least one modifier key")
+                                // Revert la shortcut-ul anterior și oprește înregistrarea
+                                viewModel.recordShortcut(keyCode: oldKeyCode, modifiers: oldModifiers)
+                                isRecording = false
+                                return
+                            }
+                            
+                            // Dacă e o tastă validă (non-modifier), înregistrăm shortcut-ul
+                            viewModel.recordShortcut(keyCode: event.keyCode, modifiers: mods)
+                            isRecording = false
                         }
                     }
                     
@@ -621,7 +592,7 @@ struct AdvancedSettingsCard: View {
                         Toggle("", isOn: $viewModel.debugLoggingEnabled)
                             .toggleStyle(SwitchToggleStyle())
                             .labelsHidden()
-                            .onChange(of: viewModel.debugLoggingEnabled) { newValue in
+                            .onChange(of: viewModel.debugLoggingEnabled) { _, newValue in
                                 viewModel.setDebugLogging(enabled: newValue)
                             }
                     }
