@@ -1,0 +1,55 @@
+{
+ "fill": {
+  "linear-gradient": [
+   "srgb:1,1,1,1",
+   "srgb:0.93,0.91,0.98,1"
+  ]
+ },
+ "groups": [
+  {
+   "layers": [
+    {
+     "image-name": "0.svg",
+     "name": "0",
+     "fill": {
+      "solid": "srgb:1.0,0.33,0.68,1"
+     },
+     "glass": true
+    }
+   ],
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0.5
+   },
+   "translucency": {
+    "enabled": true,
+    "value": 0.4
+   },
+   "specular": true
+  },
+  {
+   "layers": [
+    {
+     "image-name": "1.svg",
+     "name": "1",
+     "fill": {
+      "solid": "srgb:0.49,0.30,0.98,1"
+     },
+     "glass": true
+    }
+   ],
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0.5
+   },
+   "translucency": {
+    "enabled": true,
+    "value": 0.4
+   },
+   "specular": true
+  }
+ ],
+ "supported-platforms": {
+  "squares": "shared"
+ }
+}
