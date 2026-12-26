@@ -1,4 +1,4 @@
-![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/padrewin/Hyperlink/total?logo=files&logoColor=white&label=Downloads&color=green)
+![GitHub Downloads (DMG and ZIP, all releases)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fpadrewin%2FHyperlink%2Fbadges%2Fdownloads.json&logo=files&logoColor=white)
 ![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/padrewin/Hyperlink/xcode-build.yml?logo=GitHub&label=GitHub%20Build)
 
 # Hyperlink
