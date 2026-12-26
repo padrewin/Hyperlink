@@ -1,0 +1,59 @@
+name: Update download badge
+
+# Adds up the .dmg and .zip downloads of every release for the README badge. appcast.xml is left
+# out because the app downloads it on every update check.
+#
+# The result goes to downloads.json on the `badges` branch, which shields.io reads.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'  # Once a day
+  release:
+    types: [published]
+  push:
+    branches: [ master ]
+    paths:
+      - '.github/workflows/download-badge.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: download-badge
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  badge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Count the downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          total=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[].assets[] | select(.name | test("[.](dmg|zip)$"; "i")) | .download_count' \
+            | awk '{ sum += $1 } END { print sum + 0 }')
+          echo "Downloads: $total"
+          [ "$total" -gt 0 ]
+          printf '{"schemaVersion":1,"label":"Downloads","message":"%s","color":"green"}\n' "$total" \
+            > "$RUNNER_TEMP/downloads.json"
+
+      - name: Publish it to the badges branch
+        run: |
+          if git fetch --depth 1 origin badges \
+            && git show FETCH_HEAD:downloads.json | cmp -s - "$RUNNER_TEMP/downloads.json"; then
+            echo "No change"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --orphan badges
+          cp "$RUNNER_TEMP/downloads.json" .
+          git add downloads.json
+          git commit -m "Update download count"
+          git push --force origin badges
